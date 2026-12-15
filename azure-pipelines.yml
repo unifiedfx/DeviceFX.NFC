@@ -15,7 +15,30 @@ trigger:
       - src/DeviceFX.Function/*
       - DeviceFX.Proxy.CDA.sln
       - src/DeviceFX.Proxy.CDA/*
+      # Cloudflare Workers (reports dashboard and README badge) deploy via Cloudflare, not this pipeline.
+      # A folder path with no wildcard matches everything under it.
+      - src/DeviceFX.Reports.Worker
       # Documentation-only changes should not trigger the mobile app build
+      - docs/*
+      - docs/**/*
+      - '*.md'
+      - LICENSE
+      - README.md
+
+# Without a pr section, Azure Pipelines validates every PR on every path. Keep the same exclusions
+# for PRs into main/develop. Azure Pipelines YAML has no anchors, so this list repeats the one above.
+pr:
+  branches:
+    include:
+      - main
+      - develop
+  paths:
+    exclude:
+      - DeviceFX.Function.sln
+      - src/DeviceFX.Function/*
+      - DeviceFX.Proxy.CDA.sln
+      - src/DeviceFX.Proxy.CDA/*
+      - src/DeviceFX.Reports.Worker
       - docs/*
       - docs/**/*
       - '*.md'
