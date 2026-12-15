@@ -1,7 +1,11 @@
-# DeviceFX NFC Reports Worker
+# DeviceFX NFC Reports Workers
 
-A Cloudflare Worker that serves a live, interactive NFC scan telemetry dashboard to a small
-group of named users. Tracking issue: unifiedfx/DeviceFX.NFC#21.
+Two Cloudflare Workers built from this folder:
+
+| Worker | Config | Access | Purpose |
+|---|---|---|---|
+| `devicefx-nfc-reports` | `wrangler.jsonc` | Cloudflare Access (one-time PIN) | Live NFC scan telemetry dashboard for named users. Tracking issue: unifiedfx/DeviceFX.NFC#21. |
+| `devicefx-nfc-badge` | `wrangler.badge.jsonc` | Public | "Total NFC Scans" README badge; replaces the `GetScanCount` Azure Function. See [README badge](#readme-badge-worker). |
 
 ```
 Browser ──► Cloudflare Access (one-time PIN, email allow-list)
@@ -28,6 +32,7 @@ Browser ──► Cloudflare Access (one-time PIN, email allow-list)
 | `src/queries.js` | The only KQL the Worker runs (ported from `scripts/generate_nfc_scan_report.py`) |
 | `src/report.js` | Builds the report model; same output as the Python script's `build_report_model()` |
 | `src/sample.js` | Made-up data for local development |
+| `src/badge.js` | Badge Worker: runs `BADGE_KQL_QUERY` against the Application Insights API |
 
 ## API
 
@@ -116,3 +121,56 @@ Do these after each Access or policy change:
 - An address that is not on the list receives no PIN.
 - An address on the list receives a PIN. Check junk and quarantine folders, especially at partner companies.
 - `curl -i https://<worker>.workers.dev/api/report` (no cookie) does not return report data.
+
+## README badge Worker
+
+`devicefx-nfc-badge` returns the same shields.io JSON as the old `GetScanCount` Function. It
+always returns HTTP 200, and the message is a count, `unconfigured` or `error`. It runs the
+**same query** against the **same Application Insights API**. The only difference is how it
+signs in: Entra ID (the dashboard's app registration) instead of the API key, which Microsoft is
+retiring for queries.
+
+The query is reused verbatim because it adds a fixed baseline for scans whose telemetry has
+expired, so the badge stays a lifetime total. It is set as a secret, not stored in this repo.
+
+Behaviour:
+- **Caching:** the count is reused for `CACHE_TTL_SECONDS` (default 10 minutes).
+- **Azure failures:** the last good count keeps showing for up to 24 hours before the badge says `error`.
+- **Paths:** `/` and `/api/GetScanCount` both return the badge; everything else is 404.
+- **No default query:** if any setting is missing the badge says `unconfigured`. It never falls
+  back to a query without the baseline.
+
+### Setup
+1. **Azure role:** give the dashboard's app registration **Monitoring Reader** on the
+   Application Insights resource, in addition to its Log Analytics Reader role on the workspace.
+   The Application Insights API checks access on the component.
+2. **Copy two values from the Function App** (Settings → Environment variables):
+   `APP_INSIGHTS_APP_ID` and `APP_INSIGHTS_KQL_QUERY`. Keep a private copy of the query too: a
+   Worker secret can't be read back once it is set.
+3. **Set the secrets** on the badge Worker, either in the dashboard or with
+   `npx wrangler secret put <NAME> -c wrangler.badge.jsonc`:
+   - `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`: the same values as the dashboard
+   - `APP_INSIGHTS_APP_ID`
+   - `BADGE_KQL_QUERY`: the Function's `APP_INSIGHTS_KQL_QUERY`, unchanged
+4. **Deploy** with `npx wrangler deploy -c wrangler.badge.jsonc`, or add a second Workers Builds
+   connection with that as its deploy command. Use root `src/DeviceFX.Reports.Worker` and turn
+   non-production branch builds off.
+
+### Switching over from the Function
+1. Compare the two counts. They should match, apart from scans made between the two requests:
+   ```bash
+   curl -s https://func-devicefx-nfc-badge-f2hwdqhrgzfjbqdc.eastus2-01.azurewebsites.net/api/GetScanCount
+   curl -s https://devicefx-nfc-badge.<subdomain>.workers.dev/
+   ```
+2. Point the badge in the root `README.md` at the Worker:
+   `https://img.shields.io/endpoint?url=<URL-encoded Worker URL>`.
+3. After a few days of stable counts, decommission the Function:
+   - Azure: the Function App, its storage account and the App Insights API key
+   - The GitHub OIDC federated credential used by `.github/workflows/deploy-badge-function.yml`
+   - The workflow itself, `src/DeviceFX.Function`, and `docs/badge-function.md`
+
+### Request limits
+The badge is public. On the Workers Free plan, the 100,000 requests a day limit is shared by
+**all** Workers in the account, so heavy traffic to the badge could also stop the dashboard.
+shields.io and GitHub cache badge responses, so normal traffic is small. The Workers Paid plan
+removes this risk.

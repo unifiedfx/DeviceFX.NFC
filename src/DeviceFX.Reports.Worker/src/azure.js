@@ -1,13 +1,20 @@
-// Log Analytics access using an Entra ID app registration (client credentials).
-// Only read-only, fixed queries from queries.js are run.
+// Azure Monitor access using an Entra ID app registration (client credentials).
+// Read-only: the dashboard runs the fixed queries in queries.js against Log Analytics;
+// the badge runs one configured query against the Application Insights API.
 
 import { buildQueries } from "./queries.js";
 
-const LOG_ANALYTICS_SCOPE = "https://api.loganalytics.io/.default";
+export const LOG_ANALYTICS_SCOPE = "https://api.loganalytics.io/.default";
+export const APP_INSIGHTS_SCOPE = "https://api.applicationinsights.io/.default";
 const QUERY_TIMEOUT_MS = 30_000;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-let cachedToken = null; // { value, expiresAt } shared by requests in this isolate
+const cachedTokens = new Map(); // scope -> { value, expiresAt }, shared by requests in this isolate
+
+/** For tests. */
+export function resetTokenCache() {
+  cachedTokens.clear();
+}
 
 function requireSecret(env, name) {
   const value = env[name];
@@ -15,8 +22,9 @@ function requireSecret(env, name) {
   return value;
 }
 
-export async function getAccessToken(env, fetchImpl = fetch) {
-  if (cachedToken && cachedToken.expiresAt > Date.now() + 5 * 60_000) return cachedToken.value;
+export async function getAccessToken(env, fetchImpl = fetch, scope = LOG_ANALYTICS_SCOPE) {
+  const cached = cachedTokens.get(scope);
+  if (cached && cached.expiresAt > Date.now() + 5 * 60_000) return cached.value;
 
   const tenant = requireSecret(env, "AZURE_TENANT_ID");
   if (!GUID.test(tenant)) throw new Error("AZURE_TENANT_ID must be a GUID");
@@ -26,7 +34,7 @@ export async function getAccessToken(env, fetchImpl = fetch) {
       grant_type: "client_credentials",
       client_id: requireSecret(env, "AZURE_CLIENT_ID"),
       client_secret: requireSecret(env, "AZURE_CLIENT_SECRET"),
-      scope: LOG_ANALYTICS_SCOPE,
+      scope,
     }),
     signal: AbortSignal.timeout(QUERY_TIMEOUT_MS),
   });
@@ -35,8 +43,8 @@ export async function getAccessToken(env, fetchImpl = fetch) {
     // Entra error codes (e.g. AADSTS7000222 expired secret) are safe to log; never log the secret.
     throw new Error(`Entra token request failed (${res.status}): ${body.error ?? ""} ${body.error_codes ?? ""}`.trim());
   }
-  cachedToken = { value: body.access_token, expiresAt: Date.now() + Number(body.expires_in ?? 3600) * 1000 };
-  return cachedToken.value;
+  cachedTokens.set(scope, { value: body.access_token, expiresAt: Date.now() + Number(body.expires_in ?? 3600) * 1000 });
+  return body.access_token;
 }
 
 export async function runQuery(env, token, query, timespan, fetchImpl = fetch) {
@@ -50,7 +58,7 @@ export async function runQuery(env, token, query, timespan, fetchImpl = fetch) {
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401) cachedToken = null;
+    if (res.status === 401) cachedTokens.delete(LOG_ANALYTICS_SCOPE);
     throw new Error(`Log Analytics query failed (${res.status}): ${body.error?.code ?? ""} ${body.error?.message ?? ""}`.trim());
   }
   // A 200 with an error object means partial results: fail rather than show wrong totals.
@@ -60,6 +68,27 @@ export async function runQuery(env, token, query, timespan, fetchImpl = fetch) {
   if (!table) return [];
   const cols = table.columns.map(c => c.name);
   return table.rows.map(row => Object.fromEntries(cols.map((c, i) => [c, row[i]])));
+}
+
+/**
+ * Runs a query against the Application Insights API (classic schema: customEvents, requests, ...),
+ * the same endpoint the old badge Function used with an API key. No timespan is sent, so the
+ * API's default applies, as it did for the Function.
+ */
+export async function runAppInsightsQuery(env, query, fetchImpl = fetch) {
+  const appId = requireSecret(env, "APP_INSIGHTS_APP_ID");
+  if (!GUID.test(appId)) throw new Error("APP_INSIGHTS_APP_ID must be a GUID");
+  const token = await getAccessToken(env, fetchImpl, APP_INSIGHTS_SCOPE);
+  const res = await fetchImpl(`https://api.applicationinsights.io/v1/apps/${appId}/query?query=${encodeURIComponent(query)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(QUERY_TIMEOUT_MS),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401) cachedTokens.delete(APP_INSIGHTS_SCOPE);
+    throw new Error(`App Insights query failed (${res.status}): ${body.error?.code ?? ""} ${body.error?.message ?? ""}`.trim());
+  }
+  return body.tables?.[0]?.rows ?? [];
 }
 
 /** Runs the report queries for an inclusive date range and returns buildReportModel() input. */
