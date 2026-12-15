@@ -1,7 +1,7 @@
 # DeviceFX.NFC
 Sample Application to leverage Cisco PhoneOS NFC capabilities
 
-![Endpoint Badge](https://img.shields.io/endpoint?url=https%3A%2F%2Ffunc-devicefx-nfc-badge-f2hwdqhrgzfjbqdc.eastus2-01.azurewebsites.net%2Fapi%2FGetScanCount)
+![Endpoint Badge](https://img.shields.io/endpoint?url=https%3A%2F%2Fdevicefx-nfc-badge.unifiedfx.workers.dev%2F)
 
 ![](src/DeviceFX.NfcApp/Resources/Images/cisco_9861.png)
 
