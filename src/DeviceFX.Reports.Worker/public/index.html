@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DeviceFX NFC Scan Telemetry Report</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --success: #10b981;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 28px 20px 60px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; }
+    .meta { color: var(--muted); font-size: 13px; }
+    .meta code { background: #eef2ff; color: #3730a3; padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    button, .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover, .btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+    button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    @media (max-width: 720px) {
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 26px; font-weight: 700; margin-top: 4px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .card h2 { margin: 0; font-size: 17px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .seg button { border: 0; border-radius: 0; border-right: 1px solid var(--border); padding: 6px 11px; }
+    .seg button:last-child { border-right: 0; }
+    .chart-wrap { position: relative; width: 100%; overflow-x: auto; }
+    .chart-wrap svg { display: block; width: 100%; height: auto; min-width: 760px; }
+    .tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.96);
+      color: #f8fafc;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
+      z-index: 1000;
+      max-width: 300px;
+      display: none;
+    }
+    .tooltip .tt-title { font-weight: 700; margin-bottom: 5px; border-bottom: 1px solid rgba(255,255,255,0.14); padding-bottom: 4px; }
+    .tooltip .tt-row { display: flex; justify-content: space-between; gap: 14px; margin: 2px 0; }
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 12px; font-size: 12px; color: #334155; }
+    .legend-item { display: inline-flex; align-items: center; cursor: pointer; user-select: none; }
+    .legend-item.muted { opacity: 0.35; text-decoration: line-through; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; margin-bottom: 20px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th:first-child, td:first-child, th.left, td.left { text-align: left; }
+    th { background: #f8fafc; font-weight: 600; color: #334155; position: sticky; top: 0; }
+    tbody tr:hover { background: #f8fafc; }
+    .table-scroll { max-height: 460px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .bar-bg { background: #f1f5f9; border-radius: 4px; height: 8px; width: 90px; display: inline-block; vertical-align: middle; overflow: hidden; margin-right: 6px; }
+    .bar-fg { height: 100%; border-radius: 4px; }
+    .note {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 13px;
+      margin-bottom: 20px;
+    }
+    input.search {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 13px;
+      min-width: 190px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .pill-warn { background: #fef3c7; color: #92400e; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>DeviceFX NFC Scan Telemetry Report</h1>
+        <div class="meta" id="reportMeta">Loading report&hellip;</div>
+      </div>
+      <div class="actions">
+        <button id="btnDownloadSummary" disabled>Download Weekly Summary CSV</button>
+        <button id="btnDownloadBreakdown" disabled>Download Breakdown CSV</button>
+      </div>
+    </header>
+
+    <div class="note" id="reportNote">Loading data&hellip;</div>
+
+    <section class="kpis" id="kpis"></section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2 id="chartTitle">Weekly NFC Scans by Event Type</h2>
+        <div class="controls">
+          <div class="seg" id="modeSeg">
+            <button data-mode="by_type" class="active">By Event Type</button>
+            <button data-mode="result">Success vs Failure</button>
+            <button data-mode="cumulative">Cumulative</button>
+          </div>
+          <div class="seg" id="filterSeg">
+            <button data-filter="total" class="active">All Scans</button>
+            <button data-filter="success">Success Only</button>
+            <button data-filter="failure">Failures Only</button>
+          </div>
+        </div>
+      </div>
+      <div class="chart-wrap" id="chartContainer"></div>
+      <div class="legend" id="chartLegend"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><h2>Breakdown by Event Type</h2></div>
+      <div style="overflow-x:auto">
+        <table id="typeTable">
+          <thead>
+            <tr>
+              <th>Event Type</th>
+              <th>Total</th>
+              <th>Share</th>
+              <th>Success</th>
+              <th>Failure</th>
+              <th>Success %</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><h2>Top Failure Reasons</h2></div>
+      <div style="overflow-x:auto">
+        <table id="failureTable">
+          <thead>
+            <tr>
+              <th>Event Type</th>
+              <th class="left">Message</th>
+              <th>Count</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Weekly Raw Data</h2>
+        <div class="controls">
+          <input type="search" id="weekSearch" class="search" placeholder="Filter week (e.g. 2026-05 or W20)..." />
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table id="weeklyTable">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    let REPORT = null;
+    let chartMode = "by_type";
+    let resultFilter = "total";
+    const hiddenTypes = new Set();
+
+    const fmt = n => Number(n).toLocaleString("en-US");
+    // Event names and failure messages come from app telemetry: always escape before inserting as HTML.
+    const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+    const tooltip = document.getElementById("tooltip");
+
+    function showTooltip(evt, htmlContent) {
+      tooltip.innerHTML = htmlContent;
+      tooltip.style.display = "block";
+      const pad = 14;
+      let left = evt.clientX + pad;
+      let top = evt.clientY + pad;
+      const rect = tooltip.getBoundingClientRect();
+      if (left + rect.width > window.innerWidth - 10) left = evt.clientX - rect.width - pad;
+      if (top + rect.height > window.innerHeight - 10) top = evt.clientY - rect.height - pad;
+      tooltip.style.left = Math.max(8, left) + "px";
+      tooltip.style.top = Math.max(8, top) + "px";
+    }
+    function hideTooltip() { tooltip.style.display = "none"; }
+
+    function niceMax(val) {
+      if (val <= 0) return [10, 2];
+      const rough = val / 5;
+      const mag = Math.pow(10, Math.floor(Math.log10(rough)));
+      const res = rough / mag;
+      const step = (res <= 1 ? 1 : res <= 2 ? 2 : res <= 2.5 ? 2.5 : res <= 5 ? 5 : 10) * mag;
+      const stepInt = Math.max(1, Math.ceil(step));
+      return [Math.ceil(val / stepInt) * stepInt, stepInt];
+    }
+
+    function renderChart() {
+      if (!REPORT) return;
+      const container = document.getElementById("chartContainer");
+      const legendEl = document.getElementById("chartLegend");
+      const titleEl = document.getElementById("chartTitle");
+      const filterSeg = document.getElementById("filterSeg");
+
+      filterSeg.style.display = chartMode === "by_type" ? "inline-flex" : "none";
+
+      const weeks = REPORT.weeks;
+      const types = REPORT.event_types;
+      const width = 1140, height = 430;
+      const padL = 62, padR = 24, padT = 22, padB = 72;
+      const plotW = width - padL - padR;
+      const plotH = height - padT - padB;
+      const n = weeks.length;
+      const slot = plotW / Math.max(n, 1);
+      const barW = Math.max(5, slot * 0.72);
+
+      let svg = `<svg viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">`;
+
+      if (chartMode === "cumulative") {
+        titleEl.textContent = "Cumulative NFC Scans Over Time";
+        const maxVal = weeks[weeks.length - 1].cumulative_total || 1;
+        const [yMax, yStep] = niceMax(maxVal);
+        const xFor = i => n <= 1 ? padL : padL + (i / (n - 1)) * plotW;
+        const yFor = v => padT + plotH - (v / yMax) * plotH;
+
+        for (let v = 0; v <= yMax; v += yStep) {
+          const y = yFor(v);
+          svg += `<line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" stroke="${v === 0 ? '#94a3b8' : '#e2e8f0'}" />`;
+          svg += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#475569">${fmt(v)}</text>`;
+        }
+        const ptsAll = weeks.map((w, i) => `${xFor(i).toFixed(1)},${yFor(w.cumulative_total).toFixed(1)}`).join(" ");
+        const ptsSuc = weeks.map((w, i) => `${xFor(i).toFixed(1)},${yFor(w.cumulative_success).toFixed(1)}`).join(" ");
+        const area = `${padL},${padT + plotH} ${ptsAll} ${xFor(n - 1).toFixed(1)},${padT + plotH}`;
+
+        svg += `<polygon points="${area}" fill="#2563eb" fill-opacity="0.14"/>`;
+        svg += `<polyline points="${ptsAll}" fill="none" stroke="#2563eb" stroke-width="2.5"/>`;
+        svg += `<polyline points="${ptsSuc}" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="6,4"/>`;
+
+        weeks.forEach((w, i) => {
+          const x = xFor(i);
+          if (i % 4 === 0 || i === n - 1) {
+            svg += `<text x="${x}" y="${padT + plotH + 14}" text-anchor="end" transform="rotate(-40 ${x} ${padT + plotH + 14})" font-size="11" fill="#475569">${w.week_start.slice(2)}${w.is_partial_week ? '*' : ''}</text>`;
+          }
+          svg += `<rect class="hover-col" data-idx="${i}" x="${Math.max(padL, x - slot / 2)}" y="${padT}" width="${slot}" height="${plotH}" fill="transparent"/>`;
+        });
+
+        legendEl.innerHTML = `
+          <span class="legend-item"><span class="dot" style="background:#2563eb"></span>Cumulative All Scans (${fmt(weeks[n-1].cumulative_total)})</span>
+          <span class="legend-item"><span class="dot" style="background:#10b981"></span>Cumulative Successful (${fmt(weeks[n-1].cumulative_success)})</span>
+        `;
+      } else {
+        const activeTypes = types.filter(t => !hiddenTypes.has(t.event_type));
+        const totals = weeks.map(w => {
+          if (chartMode === "result") return w.total;
+          return activeTypes.reduce((acc, t) => acc + (w.by_type[t.event_type]?.[resultFilter] || 0), 0);
+        });
+        const [yMax, yStep] = niceMax(Math.max(...totals, 1));
+
+        titleEl.textContent = chartMode === "result"
+          ? "Weekly NFC Scans: Success vs Failure"
+          : `Weekly NFC Scans by Event Type (${resultFilter === 'total' ? 'All Scans' : resultFilter === 'success' ? 'Success Only' : 'Failures Only'})`;
+
+        for (let v = 0; v <= yMax; v += yStep) {
+          const y = padT + plotH - (v / yMax) * plotH;
+          svg += `<line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" stroke="${v === 0 ? '#94a3b8' : '#e2e8f0'}" />`;
+          svg += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#475569">${fmt(v)}</text>`;
+        }
+
+        const rgIdx = weeks.findIndex(w => w.week_start === "2026-04-20");
+        if (rgIdx >= 0) {
+          const mx = padL + (rgIdx + 0.5) * slot;
+          svg += `<line x1="${mx}" y1="${padT}" x2="${mx}" y2="${padT + plotH}" stroke="#94a3b8" stroke-dasharray="4,4"/>`;
+          svg += `<text x="${mx - 6}" y="${padT + 14}" text-anchor="end" font-size="10" fill="#64748b">&larr; RG move (2026-04-24)</text>`;
+        }
+
+        weeks.forEach((w, i) => {
+          const x = padL + i * slot + (slot - barW) / 2;
+          let yCur = padT + plotH;
+          const op = w.is_partial_week ? 0.72 : 1;
+
+          if (chartMode === "result") {
+            [["success", "#10b981"], ["failure", "#ef4444"]].forEach(([k, col]) => {
+              const v = w[k];
+              if (v > 0) {
+                const h = (v / yMax) * plotH;
+                yCur -= h;
+                svg += `<rect x="${x.toFixed(1)}" y="${yCur.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(h, 1).toFixed(1)}" fill="${col}" opacity="${op}"/>`;
+              }
+            });
+          } else {
+            activeTypes.forEach(t => {
+              const v = w.by_type[t.event_type]?.[resultFilter] || 0;
+              if (v > 0) {
+                const h = (v / yMax) * plotH;
+                yCur -= h;
+                svg += `<rect x="${x.toFixed(1)}" y="${yCur.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(h, 1).toFixed(1)}" fill="${t.color}" opacity="${op}"/>`;
+              }
+            });
+          }
+
+          if (i % 4 === 0 || i === n - 1) {
+            const lx = padL + (i + 0.5) * slot;
+            const ly = padT + plotH + 14;
+            svg += `<text x="${lx.toFixed(1)}" y="${ly}" text-anchor="end" transform="rotate(-40 ${lx.toFixed(1)} ${ly})" font-size="11" fill="#475569">${w.week_start.slice(2)}${w.is_partial_week ? '*' : ''}</text>`;
+          }
+          svg += `<rect class="hover-col" data-idx="${i}" x="${(padL + i * slot).toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${plotH}" fill="transparent"/>`;
+        });
+
+        if (chartMode === "result") {
+          legendEl.innerHTML = `
+            <span class="legend-item"><span class="dot" style="background:#10b981"></span>Success (${fmt(REPORT.summary.success_scans)})</span>
+            <span class="legend-item"><span class="dot" style="background:#ef4444"></span>Failure (${fmt(REPORT.summary.failure_scans)})</span>
+            <span style="margin-left:auto;color:#64748b">* Partial week in progress</span>
+          `;
+        } else {
+          legendEl.innerHTML = types.map(t => `
+            <span class="legend-item ${hiddenTypes.has(t.event_type) ? 'muted' : ''}" data-type="${esc(t.event_type)}" title="Click to toggle series">
+              <span class="dot" style="background:${t.color}"></span>${esc(t.event_type)} (${fmt(t[resultFilter])})
+            </span>
+          `).join("") + `<span style="margin-left:auto;color:#64748b">Click a type to toggle · * Partial week</span>`;
+
+          legendEl.querySelectorAll("[data-type]").forEach(el => {
+            el.addEventListener("click", () => {
+              const et = el.getAttribute("data-type");
+              if (hiddenTypes.has(et)) hiddenTypes.delete(et); else hiddenTypes.add(et);
+              renderChart();
+            });
+          });
+        }
+      }
+
+      svg += "</svg>";
+      container.innerHTML = svg;
+
+      container.querySelectorAll(".hover-col").forEach(col => {
+        col.addEventListener("mousemove", evt => {
+          const w = weeks[Number(col.getAttribute("data-idx"))];
+          let rowsHtml = "";
+          if (chartMode === "cumulative") {
+            rowsHtml = `
+              <div class="tt-row"><span>Week Scans</span><strong>${fmt(w.total)}</strong></div>
+              <div class="tt-row"><span>Cumulative Total</span><strong>${fmt(w.cumulative_total)}</strong></div>
+              <div class="tt-row"><span>Cumulative Success</span><strong>${fmt(w.cumulative_success)}</strong></div>
+              <div class="tt-row"><span>Cumulative Failure</span><strong>${fmt(w.cumulative_failure)}</strong></div>
+            `;
+          } else if (chartMode === "result") {
+            rowsHtml = `
+              <div class="tt-row"><span>Total Scans</span><strong>${fmt(w.total)}</strong></div>
+              <div class="tt-row"><span><span class="dot" style="background:#10b981"></span>Success</span><strong>${fmt(w.success)}</strong></div>
+              <div class="tt-row"><span><span class="dot" style="background:#ef4444"></span>Failure</span><strong>${fmt(w.failure)}</strong></div>
+              ${w.total ? `<div class="tt-row"><span>Success Rate</span><strong>${w.success_rate_pct}%</strong></div>` : ''}
+            `;
+          } else {
+            const active = types.filter(t => !hiddenTypes.has(t.event_type));
+            const shownTotal = active.reduce((a, t) => a + (w.by_type[t.event_type]?.[resultFilter] || 0), 0);
+            rowsHtml = `<div class="tt-row"><span>Shown Total</span><strong>${fmt(shownTotal)}</strong></div>`;
+            active.forEach(t => {
+              const v = w.by_type[t.event_type]?.[resultFilter] || 0;
+              if (v > 0) {
+                rowsHtml += `<div class="tt-row"><span><span class="dot" style="background:${t.color}"></span>${esc(t.event_type)}</span><strong>${fmt(v)}</strong></div>`;
+              }
+            });
+            rowsHtml += `<div class="tt-row" style="margin-top:4px;border-top:1px solid rgba(255,255,255,0.14);padding-top:4px"><span>Week Success / Fail</span><span>${fmt(w.success)} / ${fmt(w.failure)}</span></div>`;
+          }
+          showTooltip(evt, `<div class="tt-title">${w.week_start} &rarr; ${w.week_end} (${w.iso_week})${w.is_partial_week ? ' · Partial' : ''}</div>${rowsHtml}`);
+        });
+        col.addEventListener("mouseleave", hideTooltip);
+      });
+    }
+
+    function renderTables() {
+      if (!REPORT) return;
+      // Event Type Summary Table
+      const typeBody = document.querySelector("#typeTable tbody");
+      typeBody.innerHTML = REPORT.event_types.map(t => `
+        <tr>
+          <td class="left"><span class="dot" style="background:${t.color}"></span><strong>${esc(t.event_type)}</strong></td>
+          <td>${fmt(t.total)}</td>
+          <td>
+            <span class="bar-bg"><span class="bar-fg" style="width:${t.share_pct}%;background:${t.color}"></span></span>
+            ${t.share_pct.toFixed(1)}%
+          </td>
+          <td>${fmt(t.success)}</td>
+          <td>${fmt(t.failure)}</td>
+          <td>${t.success_rate_pct.toFixed(1)}%</td>
+        </tr>
+      `).join("") + `
+        <tr style="font-weight:700;background:#f8fafc">
+          <td class="left">Total</td>
+          <td>${fmt(REPORT.summary.total_scans)}</td>
+          <td>100.0%</td>
+          <td>${fmt(REPORT.summary.success_scans)}</td>
+          <td>${fmt(REPORT.summary.failure_scans)}</td>
+          <td>${REPORT.summary.success_rate_pct.toFixed(1)}%</td>
+        </tr>
+      `;
+
+      // Failure Reasons Table
+      const failBody = document.querySelector("#failureTable tbody");
+      failBody.innerHTML = REPORT.failure_reasons.slice(0, 15).map(r => `
+        <tr>
+          <td class="left"><code>${esc(r.event_type)}</code></td>
+          <td class="left" style="white-space:normal">${esc(r.message)}</td>
+          <td><strong>${fmt(r.count)}</strong></td>
+        </tr>
+      `).join("");
+
+      // Weekly Data Table
+      const types = REPORT.event_types.map(t => t.event_type);
+      const thead = document.querySelector("#weeklyTable thead");
+      thead.innerHTML = `<tr>
+        <th>Week Start</th>
+        <th>ISO Week</th>
+        <th>Total</th>
+        <th>Success</th>
+        <th>Failure</th>
+        <th>Success %</th>
+        ${types.map(t => `<th>${esc(t)}</th>`).join("")}
+      </tr>`;
+
+      const renderWeeklyRows = (query) => {
+        const q = (query || "").trim().toLowerCase();
+        const tbody = document.querySelector("#weeklyTable tbody");
+        const filtered = REPORT.weeks.filter(w =>
+          !q || w.week_start.includes(q) || w.week_end.includes(q) || w.iso_week.toLowerCase().includes(q)
+        );
+        tbody.innerHTML = filtered.slice().reverse().map(w => `
+          <tr>
+            <td class="left">${w.week_start} ${w.is_partial_week ? '<span class="pill pill-warn">Partial</span>' : ''}</td>
+            <td class="left">${w.iso_week}</td>
+            <td><strong>${fmt(w.total)}</strong></td>
+            <td>${fmt(w.success)}</td>
+            <td>${fmt(w.failure)}</td>
+            <td>${w.success_rate_pct === null ? '—' : w.success_rate_pct.toFixed(1) + '%'}</td>
+            ${types.map(t => `<td>${fmt(w.by_type[t].total)}</td>`).join("")}
+          </tr>
+        `).join("");
+      };
+      renderWeeklyRows("");
+      document.getElementById("weekSearch").addEventListener("input", e => renderWeeklyRows(e.target.value));
+    }
+
+    function downloadCsv(filename, rows) {
+      const csv = rows.map(r => r.map(v => {
+        const s = String(v ?? "");
+        return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById("btnDownloadSummary").addEventListener("click", () => {
+      const types = REPORT.event_types.map(t => t.event_type);
+      const header = ["week_start", "week_end", "iso_week", "is_partial_week", "total_scans", "success_scans", "failure_scans", "success_rate_pct", "cumulative_scans", ...types];
+      const rows = [header, ...REPORT.weeks.map(w => [
+        w.week_start, w.week_end, w.iso_week, w.is_partial_week, w.total, w.success, w.failure, w.success_rate_pct ?? "", w.cumulative_total,
+        ...types.map(t => w.by_type[t].total)
+      ])];
+      downloadCsv("weekly-scans-summary.csv", rows);
+    });
+
+    document.getElementById("btnDownloadBreakdown").addEventListener("click", () => {
+      const types = REPORT.event_types.map(t => t.event_type);
+      const rows = [["week_start", "week_end", "iso_week", "is_partial_week", "event_type", "result", "count"]];
+      REPORT.weeks.forEach(w => {
+        types.forEach(t => {
+          [["success", "Success"], ["failure", "Failure"]].forEach(([k, label]) => {
+            const c = w.by_type[t][k];
+            if (c > 0) rows.push([w.week_start, w.week_end, w.iso_week, w.is_partial_week, t, label, c]);
+          });
+        });
+      });
+      downloadCsv("weekly-scans-breakdown.csv", rows);
+    });
+
+    document.querySelectorAll("#modeSeg button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#modeSeg button").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        chartMode = btn.getAttribute("data-mode");
+        renderChart();
+      });
+    });
+
+    document.querySelectorAll("#filterSeg button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#filterSeg button").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        resultFilter = btn.getAttribute("data-filter");
+        renderChart();
+      });
+    });
+
+    function renderHeader() {
+      const s = REPORT.summary;
+      const first = (s.first_event_utc || "").slice(0, 10);
+      const last = (s.last_event_utc || "").slice(0, 10);
+      document.getElementById("reportMeta").innerHTML =
+        `Range: <code>${esc(first)}</code> to <code>${esc(last)}</code>` +
+        ` &nbsp;·&nbsp; Updated: <code>${esc(REPORT.generated_at_utc)}</code>`;
+      document.getElementById("reportNote").innerHTML =
+        `<strong>Data scope:</strong> Includes all NFC scan events (<strong>Success + Failure</strong>) from the start of retained data ` +
+        `(<code>${esc(first)}</code>). Excludes <strong>${fmt(REPORT.excluded_cda_proxy_requests?.request_count ?? 0)}</strong> CDA proxy web requests.`;
+      const kpi = (label, value, sub, color) => `
+        <div class="kpi">
+          <div class="kpi-label">${label}</div>
+          <div class="kpi-value"${color ? ` style="color:var(${color})"` : ""}>${value}</div>
+          <div class="kpi-sub">${sub}</div>
+        </div>`;
+      document.getElementById("kpis").innerHTML = [
+        kpi("Total NFC Scans", fmt(s.total_scans), `${fmt(s.total_weeks)} ISO weeks (${fmt(s.active_weeks)} active)`),
+        kpi("Successful Scans", fmt(s.success_scans), `${s.success_rate_pct.toFixed(1)}% success rate`, "--success"),
+        kpi("Failed Scans", fmt(s.failure_scans), `${s.failure_rate_pct.toFixed(1)}% failure rate`, "--danger"),
+        kpi("Avg / Complete Week", s.avg_per_complete_week.toFixed(1), `Across ${fmt(s.complete_weeks)} complete weeks`),
+        kpi("Peak Week", fmt(s.peak_week?.total ?? 0), `${esc(s.peak_week?.week_start ?? "-")} (${esc(s.peak_week?.iso_week ?? "-")})`),
+        kpi("Excluded CDA Proxy", fmt(REPORT.excluded_cda_proxy_requests?.request_count ?? 0), "Web requests excluded"),
+      ].join("");
+    }
+
+    async function loadReport() {
+      try {
+        // Served by the Worker; same origin, so the Cloudflare Access session cookie is sent.
+        const res = await fetch("/api/report", { credentials: "same-origin", headers: { Accept: "application/json" } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        REPORT = await res.json();
+      } catch (err) {
+        document.getElementById("reportMeta").textContent = "Could not load report data.";
+        document.getElementById("reportNote").textContent = `Error loading /api/report: ${err.message}`;
+        return;
+      }
+      document.getElementById("btnDownloadSummary").disabled = false;
+      document.getElementById("btnDownloadBreakdown").disabled = false;
+      renderHeader();
+      renderChart();
+      renderTables();
+    }
+
+    loadReport();
+  </script>
+</body>
+</html>

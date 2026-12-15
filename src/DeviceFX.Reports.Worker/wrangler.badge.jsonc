@@ -1,0 +1,23 @@
+// Cloudflare Worker: public "Total NFC Scans" README badge (replaces the GetScanCount Azure Function).
+// Deploy with: npx wrangler deploy -c wrangler.badge.jsonc
+// This Worker is intentionally public (shields.io fetches it anonymously) and returns one number.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "devicefx-nfc-badge",
+  "main": "src/badge.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+
+  "vars": {
+    // How long a count is reused before Application Insights is queried again.
+    "CACHE_TTL_SECONDS": "600"
+  },
+
+  // Secrets (set with `wrangler secret put <NAME> -c wrangler.badge.jsonc`, or in the dashboard):
+  //   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET  (same app registration as the dashboard)
+  //   APP_INSIGHTS_APP_ID   Application Insights "Application ID" (API Access blade)
+  //   BADGE_KQL_QUERY       copied verbatim from the Function's APP_INSIGHTS_KQL_QUERY app setting
+
+  "observability": { "enabled": true }
+}

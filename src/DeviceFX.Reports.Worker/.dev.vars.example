@@ -1,0 +1,13 @@
+# Copy to .dev.vars for `wrangler dev` (never commit .dev.vars).
+
+# Local only: skip the Cloudflare Access JWT check. Honoured only for localhost requests.
+ALLOW_UNAUTHENTICATED=true
+
+# Local only: serve generated sample data instead of querying Azure. Honoured only for localhost.
+USE_SAMPLE_DATA=true
+
+# To query real telemetry locally, set USE_SAMPLE_DATA=false and fill these in:
+# AZURE_TENANT_ID=
+# AZURE_CLIENT_ID=
+# AZURE_CLIENT_SECRET=
+# LOG_ANALYTICS_WORKSPACE_ID=

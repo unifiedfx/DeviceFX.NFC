@@ -1,0 +1,43 @@
+// Cloudflare Worker: live NFC scan telemetry dashboard.
+// This repo is public: put environment identifiers and credentials in Worker secrets
+// (`wrangler secret put`), never in this file. See README.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "devicefx-nfc-reports",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+
+  // Served at <name>.<account-subdomain>.workers.dev, protected by Cloudflare Access.
+  "workers_dev": true,
+  // Preview URLs are a second public hostname; keep them off unless Access protects them too.
+  "preview_urls": false,
+
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    // Every request (including index.html) goes through the Worker's Access check first.
+    "run_worker_first": true
+  },
+
+  "vars": {
+    // Application Insights component whose events are reported.
+    "APP_INSIGHTS_NAME": "ai-devicefx-beta-eastus2",
+    // Cloud role excluded from the scan counts (CDA proxy web traffic).
+    "EXCLUDED_ROLE_NAME": "DeviceFX.Proxy.CDA",
+    // Earliest date queried when the page asks for the full history.
+    "DATA_START": "2024-06-01",
+    // How long a report stays cached before Log Analytics is queried again.
+    "CACHE_TTL_SECONDS": "600",
+    // Cloudflare Zero Trust team domain that issues the Access JWTs.
+    "ACCESS_TEAM_DOMAIN": "unifiedfx.cloudflareaccess.com"
+  },
+
+  // Secrets (set with `wrangler secret put <NAME>`; for local dev use .dev.vars):
+  //   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,
+  //   LOG_ANALYTICS_WORKSPACE_ID, ACCESS_AUD
+  //
+  // Optional shared cache across locations: create a KV namespace and add
+  //   "kv_namespaces": [{ "binding": "REPORT_CACHE", "id": "<namespace id>" }]
+
+  "observability": { "enabled": true }
+}

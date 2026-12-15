@@ -57,3 +57,6 @@ nunit-*.xml
 *.keystore
 
 !/NuGetSource/*.nupkg
+
+# Generated telemetry reports (contain real usage data; never commit to this public repo)
+reports/

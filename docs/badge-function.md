@@ -6,6 +6,12 @@ permalink: /docs/badge-function/
 
 # Azure Function: GetScanCount (NFC Scan Badge)
 
+> **Being replaced.** Application Insights API keys are being retired for queries, so this
+> Function is being replaced by the `devicefx-nfc-badge` Cloudflare Worker. The Worker runs the same
+> `APP_INSIGHTS_KQL_QUERY` with Entra ID sign-in. See
+> [src/DeviceFX.Reports.Worker/README.md](../src/DeviceFX.Reports.Worker/README.md#readme-badge-worker)
+> for setup and the switch-over steps.
+
 This Azure Function powers the "Total NFC Scans" badge shown in the [README](../README.md):
 
 ![Endpoint Badge](https://img.shields.io/endpoint?url=https%3A%2F%2Ffunc-devicefx-nfc-badge-f2hwdqhrgzfjbqdc.eastus2-01.azurewebsites.net%2Fapi%2FGetScanCount)
