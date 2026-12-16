@@ -12,6 +12,13 @@
   // Preview URLs are a second public hostname; keep them off unless Access protects them too.
   "preview_urls": false,
 
+  // Custom hostname via Cloudflare for SaaS: reports.nfc.devicefx.com is a CNAME (in external DNS)
+  // to the fallback origin on the loginfx.com zone, so the route lives on that zone.
+  // Worker Access covers every hostname routed to this Worker.
+  "routes": [
+    { "pattern": "reports.nfc.devicefx.com/*", "zone_name": "loginfx.com" }
+  ],
+
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
