@@ -36,12 +36,19 @@
     // How long a report stays cached before Log Analytics is queried again.
     "CACHE_TTL_SECONDS": "600",
     // Cloudflare Zero Trust team domain that issues the Access JWTs.
-    "ACCESS_TEAM_DOMAIN": "unifiedfx.cloudflareaccess.com"
+    "ACCESS_TEAM_DOMAIN": "unifiedfx.cloudflareaccess.com",
+    // Android package whose Play Console install statistics feed the download overlay.
+    "GOOGLE_PLAY_PACKAGE": "com.devicefx.nfc",
+    // How long app store download totals stay cached (store reports update once a day).
+    "STORE_CACHE_TTL_SECONDS": "21600"
   },
 
   // Secrets (set with `wrangler secret put <NAME>`; for local dev use .dev.vars):
   //   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,
   //   LOG_ANALYTICS_WORKSPACE_ID, ACCESS_AUD
+  // Optional, for the app store download overlay (each store is skipped until all of its values are set):
+  //   APPLE_ISSUER_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY, APPLE_VENDOR_NUMBER, APPLE_APP_ID
+  //   GOOGLE_SERVICE_ACCOUNT_JSON, GOOGLE_PLAY_BUCKET
   //
   // Optional shared cache across locations: create a KV namespace and add
   //   "kv_namespaces": [{ "binding": "REPORT_CACHE", "id": "<namespace id>" }]

@@ -114,6 +114,9 @@
     .legend { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 12px; font-size: 12px; color: #334155; }
     .legend-item { display: inline-flex; align-items: center; cursor: pointer; user-select: none; }
     .legend-item.muted { opacity: 0.35; text-decoration: line-through; }
+    .line-key { display: inline-block; width: 18px; height: 0; margin-right: 6px; vertical-align: middle; }
+    .legend-note { color: #64748b; font-style: italic; }
+    .seg button:disabled { opacity: 0.5; cursor: default; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; margin-bottom: 20px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
@@ -180,6 +183,9 @@
             <button data-filter="success">Success Only</button>
             <button data-filter="failure">Failures Only</button>
           </div>
+          <div class="seg" id="overlaySeg">
+            <button id="btnDownloads" disabled title="Loading app store downloads">App Downloads&hellip;</button>
+          </div>
         </div>
       </div>
       <div class="chart-wrap" id="chartContainer"></div>
@@ -243,6 +249,14 @@
     let REPORT = null;
     let chartMode = "by_type";
     let resultFilter = "total";
+    let DOWNLOADS = null;
+    let showDownloads = false;
+    // Store download series drawn over the weekly bars (right-hand axis).
+    const DL_SERIES = [
+      { key: "ios", label: "iOS downloads", color: "#0f172a", dash: "" },
+      { key: "android", label: "Android downloads", color: "#16a34a", dash: "7,4" },
+    ];
+    const DL_STATUS = { not_configured: "not configured", error: "unavailable" };
     const hiddenTypes = new Set();
 
     const fmt = n => Number(n).toLocaleString("en-US");
@@ -274,6 +288,51 @@
       return [Math.ceil(val / stepInt) * stepInt, stepInt];
     }
 
+    function downloadsLegend(overlay) {
+      if (!overlay) return "";
+      return DL_SERIES.map(s => {
+        const src = DOWNLOADS.sources[s.key] ?? {};
+        if (src.status === "ok") {
+          return `<span class="legend-item"><span class="line-key" style="border-top:2.5px ${s.dash ? "dashed" : "solid"} ${s.color}"></span>${s.label} (${fmt(src.total ?? 0)})</span>`;
+        }
+        return `<span class="legend-note">${s.label}: ${DL_STATUS[src.status] ?? "unavailable"}</span>`;
+      }).join("");
+    }
+
+    function downloadsTooltip(week) {
+      if (!week) return "";
+      return DL_SERIES.filter(s => DOWNLOADS.sources[s.key]?.status === "ok").map((s, i) => `
+        <div class="tt-row"${i === 0 ? ' style="margin-top:4px;border-top:1px solid rgba(255,255,255,0.14);padding-top:4px"' : ""}>
+          <span>${s.label}${week[`${s.key}_estimated`] ? " (est.)" : ""}</span><strong>${fmt(week[s.key] ?? 0)}</strong>
+        </div>`).join("");
+    }
+
+    async function loadDownloads() {
+      const btn = document.getElementById("btnDownloads");
+      const from = REPORT.weeks[0]?.week_start;
+      const to = REPORT.weeks[REPORT.weeks.length - 1]?.week_end;
+      try {
+        const res = await fetch(`/api/downloads?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, {
+          credentials: "same-origin", headers: { Accept: "application/json" },
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        DOWNLOADS = await res.json();
+      } catch (err) {
+        btn.textContent = "App Downloads";
+        btn.title = `App store downloads unavailable (${err.message})`;
+        return;
+      }
+      const ok = DL_SERIES.some(s => DOWNLOADS.sources[s.key]?.status === "ok");
+      btn.textContent = "App Downloads";
+      btn.disabled = false;
+      btn.title = ok ? "Overlay weekly app store downloads" : "No app store data is configured";
+      btn.addEventListener("click", () => {
+        showDownloads = !showDownloads;
+        btn.classList.toggle("active", showDownloads);
+        renderChart();
+      });
+    }
+
     function renderChart() {
       if (!REPORT) return;
       const container = document.getElementById("chartContainer");
@@ -282,11 +341,15 @@
       const filterSeg = document.getElementById("filterSeg");
 
       filterSeg.style.display = chartMode === "by_type" ? "inline-flex" : "none";
+      document.getElementById("overlaySeg").style.display = chartMode === "cumulative" ? "none" : "inline-flex";
+      const overlay = Boolean(showDownloads && DOWNLOADS && chartMode !== "cumulative");
+      const dlSeries = overlay ? DL_SERIES.filter(s => DOWNLOADS.sources[s.key]?.status === "ok") : [];
+      const dlByWeek = new Map((DOWNLOADS?.weeks ?? []).map(w => [w.week_start, w]));
 
       const weeks = REPORT.weeks;
       const types = REPORT.event_types;
       const width = 1140, height = 430;
-      const padL = 62, padR = 24, padT = 22, padB = 72;
+      const padL = 62, padR = overlay ? 76 : 24, padT = 22, padB = 72;
       const plotW = width - padL - padR;
       const plotH = height - padT - padB;
       const n = weeks.length;
@@ -385,10 +448,29 @@
           svg += `<rect class="hover-col" data-idx="${i}" x="${(padL + i * slot).toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${plotH}" fill="transparent"/>`;
         });
 
+        if (dlSeries.length) {
+          const vals = weeks.flatMap(w => dlSeries.map(s => dlByWeek.get(w.week_start)?.[s.key] ?? 0));
+          const [y2Max, y2Step] = niceMax(Math.max(...vals, 1));
+          const y2 = v => padT + plotH - (v / y2Max) * plotH;
+          for (let v = 0; v <= y2Max; v += y2Step) {
+            svg += `<text x="${width - padR + 8}" y="${y2(v) + 4}" font-size="11" fill="#0f172a">${fmt(v)}</text>`;
+          }
+          const ax = width - 10, ay = padT + plotH / 2;
+          svg += `<text x="${ax}" y="${ay}" text-anchor="middle" transform="rotate(90 ${ax} ${ay})" font-size="11" fill="#475569">Downloads / week</text>`;
+          dlSeries.forEach(s => {
+            const pts = weeks.map((w, i) => {
+              const v = dlByWeek.get(w.week_start)?.[s.key];
+              return v == null ? null : `${(padL + (i + 0.5) * slot).toFixed(1)},${y2(v).toFixed(1)}`;
+            }).filter(Boolean).join(" ");
+            svg += `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""} pointer-events="none"/>`;
+          });
+        }
+
         if (chartMode === "result") {
           legendEl.innerHTML = `
             <span class="legend-item"><span class="dot" style="background:#10b981"></span>Success (${fmt(REPORT.summary.success_scans)})</span>
             <span class="legend-item"><span class="dot" style="background:#ef4444"></span>Failure (${fmt(REPORT.summary.failure_scans)})</span>
+            ${downloadsLegend(overlay)}
             <span style="margin-left:auto;color:#64748b">* Partial week in progress</span>
           `;
         } else {
@@ -396,7 +478,7 @@
             <span class="legend-item ${hiddenTypes.has(t.event_type) ? 'muted' : ''}" data-type="${esc(t.event_type)}" title="Click to toggle series">
               <span class="dot" style="background:${t.color}"></span>${esc(t.event_type)} (${fmt(t[resultFilter])})
             </span>
-          `).join("") + `<span style="margin-left:auto;color:#64748b">Click a type to toggle · * Partial week</span>`;
+          `).join("") + downloadsLegend(overlay) + `<span style="margin-left:auto;color:#64748b">Click a type to toggle · * Partial week</span>`;
 
           legendEl.querySelectorAll("[data-type]").forEach(el => {
             el.addEventListener("click", () => {
@@ -441,6 +523,7 @@
             });
             rowsHtml += `<div class="tt-row" style="margin-top:4px;border-top:1px solid rgba(255,255,255,0.14);padding-top:4px"><span>Week Success / Fail</span><span>${fmt(w.success)} / ${fmt(w.failure)}</span></div>`;
           }
+          if (overlay) rowsHtml += downloadsTooltip(dlByWeek.get(w.week_start));
           showTooltip(evt, `<div class="tt-title">${w.week_start} &rarr; ${w.week_end} (${w.iso_week})${w.is_partial_week ? ' · Partial' : ''}</div>${rowsHtml}`);
         });
         col.addEventListener("mouseleave", hideTooltip);
@@ -615,6 +698,7 @@
       renderHeader();
       renderChart();
       renderTables();
+      loadDownloads();
     }
 
     loadReport();

@@ -1,12 +1,14 @@
-// Entry point: Access check on every request, then /api/report or the static dashboard.
+// Entry point: Access check on every request, then /api/report, /api/downloads or the static dashboard.
 
 import { AccessError, getAccessToken, verifyAccessJwt } from "./access.js";
 import { fetchRawDataset } from "./azure.js";
 import { addDays, buildReportModel, formatDate, parseDate } from "./report.js";
-import { sampleRawDataset } from "./sample.js";
+import { sampleDownloadSeries, sampleRawDataset } from "./sample.js";
+import { appleConfigured, buildDownloadsModel, fetchDownloads, googleConfigured } from "./stores.js";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CACHE_VERSION = "v1";
+const STORE_ERROR_TTL_SECONDS = 600; // downloads response with a failed store
 
 const SECURITY_HEADERS = {
   // The page uses inline script and styles only; data comes from this origin.
@@ -81,32 +83,62 @@ async function loadReport(env, range, useSample) {
   return JSON.stringify(model);
 }
 
-async function handleReport(request, env, ctx, url) {
-  const range = parseRange(url.searchParams, env);
-  const useSample = env.USE_SAMPLE_DATA === "true" && isLocal(url);
-  const key = `report:${CACHE_VERSION}:${useSample ? "sample" : "live"}:${range.from}:${range.to}`;
-  const ttl = Math.max(60, Number(env.CACHE_TTL_SECONDS) || 600);
+async function loadDownloads(env, range, useSample) {
+  const now = new Date();
+  if (useSample) {
+    const series = sampleDownloadSeries(range, now);
+    return JSON.stringify(buildDownloadsModel(series, { ios: { status: "ok" }, android: { status: "ok" } }, range, now));
+  }
+  return JSON.stringify(await fetchDownloads(env, range, now));
+}
 
+/**
+ * Memory, then optional KV, then the loader (one load per key at a time).
+ * ttl is seconds, or a function of the loaded body that returns seconds.
+ */
+async function cachedJson(key, ttl, loader, env, ctx) {
+  const headers = cache => ({ "Cache-Control": "private, max-age=60", "X-Report-Cache": cache });
   const hit = memoryCache.get(key);
-  if (hit && hit.expiresAt > Date.now()) return json(200, hit.body, { "Cache-Control": "private, max-age=60", "X-Report-Cache": "memory" });
+  if (hit && hit.expiresAt > Date.now()) return json(200, hit.body, headers("memory"));
 
   if (env.REPORT_CACHE) {
     const stored = await env.REPORT_CACHE.get(key);
     if (stored) {
       memoryCache.set(key, { body: stored, expiresAt: Date.now() + 60_000 });
-      return json(200, stored, { "Cache-Control": "private, max-age=60", "X-Report-Cache": "kv" });
+      return json(200, stored, headers("kv"));
     }
   }
 
   let pending = inFlight.get(key);
   if (!pending) {
-    pending = loadReport(env, range, useSample).finally(() => inFlight.delete(key));
+    pending = loader().finally(() => inFlight.delete(key));
     inFlight.set(key, pending);
   }
   const body = await pending;
-  memoryCache.set(key, { body, expiresAt: Date.now() + ttl * 1000 });
-  if (env.REPORT_CACHE) ctx.waitUntil(env.REPORT_CACHE.put(key, body, { expirationTtl: ttl }));
-  return json(200, body, { "Cache-Control": "private, max-age=60", "X-Report-Cache": "miss" });
+  const seconds = typeof ttl === "function" ? ttl(body) : ttl;
+  memoryCache.set(key, { body, expiresAt: Date.now() + seconds * 1000 });
+  if (env.REPORT_CACHE) ctx.waitUntil(env.REPORT_CACHE.put(key, body, { expirationTtl: seconds }));
+  return json(200, body, headers("miss"));
+}
+
+function handleReport(request, env, ctx, url) {
+  const range = parseRange(url.searchParams, env);
+  const useSample = env.USE_SAMPLE_DATA === "true" && isLocal(url);
+  const key = `report:${CACHE_VERSION}:${useSample ? "sample" : "live"}:${range.from}:${range.to}`;
+  const ttl = Math.max(60, Number(env.CACHE_TTL_SECONDS) || 600);
+  return cachedJson(key, ttl, () => loadReport(env, range, useSample), env, ctx);
+}
+
+function handleDownloads(request, env, ctx, url) {
+  const range = parseRange(url.searchParams, env);
+  // Locally, real store credentials win over sample data, so downloads can be tried before Azure is set up.
+  const useSample = env.USE_SAMPLE_DATA === "true" && isLocal(url) && !appleConfigured(env) && !googleConfigured(env);
+  const key = `downloads:${CACHE_VERSION}:${useSample ? "sample" : "live"}:${range.from}:${range.to}`;
+  // Store reports change once a day; a long TTL keeps App Store Connect calls low.
+  const ttl = Math.max(600, Number(env.STORE_CACHE_TTL_SECONDS) || 21_600);
+  // A store that failed is retried soon, so a short outage does not hide its line for hours.
+  const ttlFor = body => (Object.values(JSON.parse(body).sources ?? {}).some(s => s.status === "error") ? STORE_ERROR_TTL_SECONDS : ttl);
+  return cachedJson(key, ttlFor, () => loadDownloads(env, range, useSample), env, ctx);
 }
 
 export default {
@@ -117,6 +149,7 @@ export default {
       await authenticate(request, env, url);
 
       if (url.pathname === "/api/report") return await handleReport(request, env, ctx, url);
+      if (url.pathname === "/api/downloads") return await handleDownloads(request, env, ctx, url);
       if (url.pathname.startsWith("/api/")) throw new HttpError(404, "Not found");
 
       const asset = await env.ASSETS.fetch(request);
