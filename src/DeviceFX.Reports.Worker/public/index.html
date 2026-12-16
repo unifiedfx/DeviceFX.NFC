@@ -116,6 +116,7 @@
     .legend-item.muted { opacity: 0.35; text-decoration: line-through; }
     .line-key { display: inline-block; width: 18px; height: 0; margin-right: 6px; vertical-align: middle; }
     .legend-note { color: #64748b; font-style: italic; }
+    .legend .dl-item { cursor: help; text-decoration: underline dotted #94a3b8; text-underline-offset: 3px; }
     .seg button:disabled { opacity: 0.5; cursor: default; }
     .chart-header { margin-bottom: 10px; }
     .toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 22px; margin-bottom: 14px; }
@@ -335,17 +336,62 @@
 
     const lineKey = s => `<span class="line-key" style="border-top:2.5px ${s.dash ? "dashed" : "solid"} ${s.color}"></span>`;
 
+    // What each store's count means, shown when hovering its legend total.
+    const DL_ABOUT = {
+      ios: "First-time downloads of the iOS app, from App Store Connect sales reports. Re-downloads and updates are not counted.",
+      android: "Users installing the Android app, from the Google Play Console install export (\"Daily User Installs\"). Updates are not counted.",
+    };
+    const DL_GAP_WHY = { ios: "Apple deletes weekly reports after 52 weeks and monthly reports after 12 months." };
+    const DL_NOTE_ABOUT = {
+      not_configured: "Store credentials are not set on the Worker, so these downloads are not loaded.",
+      error: "The store's data could not be loaded just now (details are in the Worker logs). It is retried every 10 minutes and appears here once it loads.",
+    };
+
+    /** Coverage of a store's weekly data on the chart: span, estimated weeks and weeks with no data. */
+    function storeCoverage(key) {
+      const weeks = DOWNLOADS.weeks;
+      const known = weeks.filter(w => w[key] != null);
+      const lines = [];
+      if (known.length) lines.push(`Weeks with data: ${known[0].week_start} to ${known.at(-1).week_start} (${known.length} of ${weeks.length} weeks).`);
+      const est = weeks.filter(w => w[`${key}_estimated`]).length;
+      if (est) lines.push(`${est} week${est === 1 ? "" : "s"} estimated by spreading a monthly total evenly over its days (marked "est." when hovering the chart).`);
+      const missing = weeks.length - known.length;
+      if (missing) lines.push(`${missing} week${missing === 1 ? "" : "s"} with no data from the store, shown as ${missing === 1 ? "a gap" : "gaps"} in the line.${DL_GAP_WHY[key] ? " " + DL_GAP_WHY[key] : ""}`);
+      return lines;
+    }
+
+    function storeTip(s) {
+      return [`${s.label}: total for the weeks on this chart.`, DL_ABOUT[s.key], ...storeCoverage(s.key)].join("\n");
+    }
+
+    function totalTip(ok) {
+      const lines = [ok.length > 1
+        ? `${totalLabel()}: the ${ok.map(s => s.short).join(" and ")} totals added together, for the weeks on this chart.`
+        : `${totalLabel()}: the ${ok[0].short} total for the weeks on this chart.`];
+      const missing = DL_SERIES.filter(s => !ok.includes(s));
+      if (missing.length) lines.push(`${missing.map(s => s.short).join(" + ")} downloads are not included because that data is not available.`);
+      // Weeks drawn as a gap in the combined line even though one store has a count for them.
+      const partial = DOWNLOADS.weeks.filter(w => ok.some(s => w[s.key] != null) && ok.some(s => w[s.key] == null)).length;
+      if (ok.length > 1 && partial) lines.push(`${partial} week${partial === 1 ? " is" : "s are"} a gap in the line because one store has no data, but the other store's downloads for ${partial === 1 ? "it" : "them"} are still in this total.`);
+      ok.forEach(s => lines.push("", `${s.short}: ${DL_ABOUT[s.key]}`, ...storeCoverage(s.key)));
+      return lines.join("\n");
+    }
+
+    const dlItem = (key, label, tip) => `<span class="legend-item dl-item" title="${esc(tip)}">${lineKey(key)}${label}</span>`;
+
     function downloadsLegend(overlay) {
       if (!overlay) return "";
-      const notes = DL_SERIES.filter(s => DOWNLOADS.sources[s.key]?.status !== "ok")
-        .map(s => `<span class="legend-note">${s.label}: ${DL_STATUS[DOWNLOADS.sources[s.key]?.status] ?? "unavailable"}</span>`);
+      const notes = DL_SERIES.filter(s => DOWNLOADS.sources[s.key]?.status !== "ok").map(s => {
+        const status = DOWNLOADS.sources[s.key]?.status;
+        return `<span class="legend-note dl-item" title="${esc(DL_NOTE_ABOUT[status] ?? DL_NOTE_ABOUT.error)}">${s.label}: ${DL_STATUS[status] ?? "unavailable"}</span>`;
+      });
       if (dlMode === "combined") {
         const ok = okStores();
         if (!ok.length) return notes.join("");
         const total = ok.reduce((sum, s) => sum + (DOWNLOADS.sources[s.key].total ?? 0), 0);
-        return `<span class="legend-item">${lineKey(DL_TOTAL)}${totalLabel()} (${fmt(total)})</span>` + notes.join("");
+        return dlItem(DL_TOTAL, `${totalLabel()} (${fmt(total)})`, totalTip(ok)) + notes.join("");
       }
-      return okStores().map(s => `<span class="legend-item">${lineKey(s)}${s.label} (${fmt(DOWNLOADS.sources[s.key].total ?? 0)})</span>`).join("") + notes.join("");
+      return okStores().map(s => dlItem(s, `${s.label} (${fmt(DOWNLOADS.sources[s.key].total ?? 0)})`, storeTip(s))).join("") + notes.join("");
     }
 
     function downloadsTooltip(week) {
