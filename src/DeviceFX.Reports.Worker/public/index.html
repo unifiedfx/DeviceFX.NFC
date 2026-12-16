@@ -106,9 +106,13 @@
       box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
       z-index: 1000;
       max-width: 300px;
+      line-height: 1.4;
       display: none;
     }
     .tooltip .tt-title { font-weight: 700; margin-bottom: 5px; border-bottom: 1px solid rgba(255,255,255,0.14); padding-bottom: 4px; }
+    .tooltip.wide { max-width: 380px; }
+    .tooltip .tt-line { margin: 3px 0; }
+    .tooltip .tt-gap { height: 6px; }
     .tooltip .tt-row { display: flex; justify-content: space-between; gap: 14px; margin: 2px 0; }
     .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
     .legend { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 12px; font-size: 12px; color: #334155; }
@@ -296,7 +300,32 @@
       tooltip.style.left = Math.max(8, left) + "px";
       tooltip.style.top = Math.max(8, top) + "px";
     }
-    function hideTooltip() { tooltip.style.display = "none"; }
+    function hideTooltip() { tooltip.style.display = "none"; tooltip.classList.remove("wide"); }
+
+    /** Tooltip HTML for a legend explanation: first line as the heading, blank lines start a new block. */
+    function legendTipHtml(text) {
+      const [title, ...rest] = text.split("\n");
+      return `<div class="tt-title">${esc(title)}</div>` +
+        rest.map(line => line ? `<div class="tt-line">${esc(line)}</div>` : '<div class="tt-gap"></div>').join("");
+    }
+
+    // The legend is redrawn with the chart, so explanations are handled once here by delegation.
+    // Hover shows them on desktop; tap (or keyboard focus) shows them on touch screens.
+    (() => {
+      const legend = document.getElementById("chartLegend");
+      const tipFor = el => el?.closest?.(".dl-item[data-tip]");
+      const show = (evt, el) => { tooltip.classList.add("wide"); showTooltip(evt, legendTipHtml(el.dataset.tip)); };
+      legend.addEventListener("mousemove", evt => { const el = tipFor(evt.target); if (el) show(evt, el); });
+      legend.addEventListener("mouseout", evt => { if (tipFor(evt.target) && !tipFor(evt.relatedTarget)) hideTooltip(); });
+      legend.addEventListener("click", evt => { const el = tipFor(evt.target); if (el) { evt.stopPropagation(); show(evt, el); } });
+      legend.addEventListener("focusin", evt => {
+        const el = tipFor(evt.target); if (!el) return;
+        const r = el.getBoundingClientRect();
+        show({ clientX: r.left, clientY: r.bottom }, el);
+      });
+      legend.addEventListener("focusout", hideTooltip);
+      document.addEventListener("click", evt => { if (!tipFor(evt.target) && tooltip.classList.contains("wide")) hideTooltip(); });
+    })();
 
     function niceMax(val) {
       if (val <= 0) return [10, 2];
@@ -377,13 +406,13 @@
       return lines.join("\n");
     }
 
-    const dlItem = (key, label, tip) => `<span class="legend-item dl-item" title="${esc(tip)}">${lineKey(key)}${label}</span>`;
+    const dlItem = (key, label, tip) => `<span class="legend-item dl-item" tabindex="0" data-tip="${esc(tip)}">${lineKey(key)}${label}</span>`;
 
     function downloadsLegend(overlay) {
       if (!overlay) return "";
       const notes = DL_SERIES.filter(s => DOWNLOADS.sources[s.key]?.status !== "ok").map(s => {
         const status = DOWNLOADS.sources[s.key]?.status;
-        return `<span class="legend-note dl-item" title="${esc(DL_NOTE_ABOUT[status] ?? DL_NOTE_ABOUT.error)}">${s.label}: ${DL_STATUS[status] ?? "unavailable"}</span>`;
+        return `<span class="legend-note dl-item" tabindex="0" data-tip="${esc(`${s.label}: ${DL_STATUS[status] ?? "unavailable"}\n${DL_NOTE_ABOUT[status] ?? DL_NOTE_ABOUT.error}`)}">${s.label}: ${DL_STATUS[status] ?? "unavailable"}</span>`;
       });
       if (dlMode === "combined") {
         const ok = okStores();
