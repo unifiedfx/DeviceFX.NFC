@@ -11,6 +11,8 @@
   "workers_dev": true,
   // Preview URLs are a second public hostname; keep them off unless Access protects them too.
   "preview_urls": false,
+  // Keep variables added in the dashboard when Git builds deploy (secrets are always kept).
+  "keep_vars": true,
 
   // Custom hostname via Cloudflare for SaaS: reports.nfc.devicefx.com is a CNAME (in external DNS)
   // to the fallback origin on the loginfx.com zone, so the route lives on that zone.
