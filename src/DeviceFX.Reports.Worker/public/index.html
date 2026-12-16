@@ -117,6 +117,12 @@
     .line-key { display: inline-block; width: 18px; height: 0; margin-right: 6px; vertical-align: middle; }
     .legend-note { color: #64748b; font-style: italic; }
     .seg button:disabled { opacity: 0.5; cursor: default; }
+    .chart-header { margin-bottom: 10px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 22px; margin-bottom: 14px; }
+    .ctl-group { display: flex; flex-direction: column; gap: 4px; }
+    .ctl-label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .ctl-group.off .ctl-label { opacity: 0.6; }
+    .ctl-group.off .seg button.active { background: #e2e8f0; color: #475569; border-color: var(--border); }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; margin-bottom: 20px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
@@ -170,25 +176,33 @@
     <section class="kpis" id="kpis"></section>
 
     <section class="card">
-      <div class="card-header">
+      <div class="card-header chart-header">
         <h2 id="chartTitle">Weekly NFC Scans by Event Type</h2>
-        <div class="controls">
+      </div>
+      <!-- Groups are always shown; one that does not apply to the current view is disabled, so nothing moves. -->
+      <div class="toolbar">
+        <div class="ctl-group">
+          <span class="ctl-label">View</span>
           <div class="seg" id="modeSeg">
             <button data-mode="by_type" class="active">By Event Type</button>
             <button data-mode="result">Success vs Failure</button>
             <button data-mode="cumulative">Cumulative</button>
           </div>
+        </div>
+        <div class="ctl-group" id="filterGroup">
+          <span class="ctl-label">Scans</span>
           <div class="seg" id="filterSeg">
-            <button data-filter="total" class="active">All Scans</button>
-            <button data-filter="success">Success Only</button>
-            <button data-filter="failure">Failures Only</button>
+            <button data-filter="total" class="active">All</button>
+            <button data-filter="success">Success</button>
+            <button data-filter="failure">Failures</button>
           </div>
-          <div class="seg" id="overlaySeg">
-            <button id="btnDownloads" disabled title="Loading app store downloads">App Downloads&hellip;</button>
-          </div>
-          <div class="seg" id="dlModeSeg" style="display:none">
-            <button data-dlmode="stores" class="active" title="One line per app store">Per Store</button>
-            <button data-dlmode="combined" title="One line: iOS + Android">Combined</button>
+        </div>
+        <div class="ctl-group" id="dlGroup">
+          <span class="ctl-label">App downloads</span>
+          <div class="seg" id="dlSeg">
+            <button data-dl="off" class="active" disabled>Off</button>
+            <button data-dl="stores" disabled title="One line per app store">Per Store</button>
+            <button data-dl="combined" disabled title="One line: iOS + Android">Combined</button>
           </div>
         </div>
       </div>
@@ -254,8 +268,7 @@
     let chartMode = "by_type";
     let resultFilter = "total";
     let DOWNLOADS = null;
-    let showDownloads = false;
-    let dlMode = "stores"; // "stores": a line per store; "combined": one line summing the stores
+    let dlMode = "off"; // "off", "stores" (a line per store) or "combined" (one line summing the stores)
     // Store download series drawn over the weekly bars (right-hand axis).
     const DL_SERIES = [
       { key: "ios", label: "iOS downloads", short: "iOS", color: "#0f172a", dash: "" },
@@ -351,8 +364,10 @@
         </div>` + storeRows;
     }
 
+    // Why the App downloads group can't be used yet; null once there is store data to draw.
+    let dlUnavailable = "Loading app store downloads\u2026";
+
     async function loadDownloads() {
-      const btn = document.getElementById("btnDownloads");
       const from = REPORT.weeks[0]?.week_start;
       const to = REPORT.weeks[REPORT.weeks.length - 1]?.week_end;
       try {
@@ -361,25 +376,19 @@
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         DOWNLOADS = await res.json();
+        dlUnavailable = okStores().length ? null : "No app store data is available";
       } catch (err) {
-        btn.textContent = "App Downloads";
-        btn.title = `App store downloads unavailable (${err.message})`;
-        return;
+        dlUnavailable = `App store downloads unavailable (${err.message})`;
       }
-      const ok = DL_SERIES.some(s => DOWNLOADS.sources[s.key]?.status === "ok");
-      btn.textContent = "App Downloads";
-      btn.disabled = false;
-      btn.title = ok ? "Overlay weekly app store downloads" : "No app store data is configured";
-      btn.addEventListener("click", () => {
-        showDownloads = !showDownloads;
-        btn.classList.toggle("active", showDownloads);
-        renderChart();
-      });
-      document.querySelectorAll("#dlModeSeg button").forEach(b => b.addEventListener("click", () => {
-        dlMode = b.dataset.dlmode;
-        document.querySelectorAll("#dlModeSeg button").forEach(x => x.classList.toggle("active", x === b));
-        renderChart();
-      }));
+      renderChart();
+    }
+
+    /** Enables or disables a control group without hiding it, so the toolbar never shifts. */
+    function setGroup(id, enabled, reason) {
+      const group = document.getElementById(id);
+      group.classList.toggle("off", !enabled);
+      group.title = enabled ? "" : reason;
+      group.querySelectorAll("button").forEach(b => { b.disabled = !enabled; });
     }
 
     function renderChart() {
@@ -387,14 +396,12 @@
       const container = document.getElementById("chartContainer");
       const legendEl = document.getElementById("chartLegend");
       const titleEl = document.getElementById("chartTitle");
-      const filterSeg = document.getElementById("filterSeg");
 
-      filterSeg.style.display = chartMode === "by_type" ? "inline-flex" : "none";
-      document.getElementById("overlaySeg").style.display = chartMode === "cumulative" ? "none" : "inline-flex";
-      const overlay = Boolean(showDownloads && DOWNLOADS && chartMode !== "cumulative");
+      setGroup("filterGroup", chartMode === "by_type", "Only used by the By Event Type view");
+      setGroup("dlGroup", !dlUnavailable && chartMode !== "cumulative",
+        dlUnavailable ?? "Downloads are not shown on the cumulative view");
+      const overlay = Boolean(dlMode !== "off" && !dlUnavailable && chartMode !== "cumulative");
       const dlSeries = overlay ? downloadLines() : [];
-      // The Per Store / Combined choice only matters while the overlay is drawn.
-      document.getElementById("dlModeSeg").style.display = overlay && okStores().length ? "inline-flex" : "none";
       const dlByWeek = new Map((DOWNLOADS?.weeks ?? []).map(w => [w.week_start, w]));
 
       const weeks = REPORT.weeks;
@@ -704,6 +711,14 @@
         document.querySelectorAll("#modeSeg button").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
         chartMode = btn.getAttribute("data-mode");
+        renderChart();
+      });
+    });
+
+    document.querySelectorAll("#dlSeg button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#dlSeg button").forEach(b => b.classList.toggle("active", b === btn));
+        dlMode = btn.dataset.dl;
         renderChart();
       });
     });
