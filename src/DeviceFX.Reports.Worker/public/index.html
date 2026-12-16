@@ -581,8 +581,8 @@
         `Range: <code>${esc(first)}</code> to <code>${esc(last)}</code>` +
         ` &nbsp;·&nbsp; Updated: <code>${esc(REPORT.generated_at_utc)}</code>`;
       document.getElementById("reportNote").innerHTML =
-        `<strong>Data scope:</strong> Includes all NFC scan events (<strong>Success + Failure</strong>) from the start of retained data ` +
-        `(<code>${esc(first)}</code>). Excludes <strong>${fmt(REPORT.excluded_cda_proxy_requests?.request_count ?? 0)}</strong> CDA proxy web requests.`;
+        `<strong>Data scope:</strong> Includes all recorded NFC scan events (<strong>Success + Failure</strong>), ` +
+        `starting <code>${esc(first)}</code>. Excludes <strong>${fmt(REPORT.excluded_cda_proxy_requests?.request_count ?? 0)}</strong> CDA proxy web requests.`;
       const kpi = (label, value, sub, color) => `
         <div class="kpi">
           <div class="kpi-label">${label}</div>
