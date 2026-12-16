@@ -31,6 +31,7 @@ Browser ──► Cloudflare Access (one-time PIN, email allow-list)
 | `src/azure.js` | Entra ID client-credentials token and Log Analytics queries |
 | `src/queries.js` | The only KQL the Worker runs (ported from `scripts/generate_nfc_scan_report.py`) |
 | `src/report.js` | Builds the report model; same output as the Python script's `build_report_model()` |
+| `src/stores.js` | App Store Connect and Google Play download counts for the chart overlay |
 | `src/sample.js` | Made-up data for local development |
 | `src/badge.js` | Badge Worker: runs `BADGE_KQL_QUERY` against the Application Insights API |
 
@@ -49,6 +50,13 @@ are clamped to that window. Possible responses:
 - `503`: Access not configured
 
 The response contains no subscription, workspace or resource IDs and no KQL.
+
+`GET /api/downloads?from=YYYY-MM-DD&to=YYYY-MM-DD`
+
+Weekly first-time app downloads (Monday weeks) for the chart's **App Downloads** overlay. Each store
+has its own `status`: `ok`, `not_configured` or `error` (details only in the Worker logs). A week is
+`null` when the store no longer has its report, and `*_estimated` marks weeks spread from a monthly
+total. Responses are cached for `STORE_CACHE_TTL_SECONDS` (6 hours), or 10 minutes if a store failed.
 
 ## One-time setup
 
@@ -97,7 +105,32 @@ The `devicefx.com` DNS zones are hosted outside Cloudflare, so the hostname uses
 
 The Workers Builds API token needs **Workers Routes: Edit** on the SaaS zone to deploy the route.
 
-### 3. Optional: shared cache
+### 3. Optional: app store downloads
+Each store is used only when all of its secrets are set; otherwise the overlay shows it as
+"not configured". Set them in the dashboard (Worker → Settings → Variables and Secrets, type
+**Secret**) or with `npx wrangler secret put <NAME>`.
+
+**Apple (App Store Connect Sales reports)**
+- In App Store Connect → Users and Access → Integrations → App Store Connect API, create a team key
+  with the **Sales** role (Finance also works). The `.p8` file can be downloaded only once.
+- `APPLE_ISSUER_ID`, `APPLE_KEY_ID`: shown on that page.
+- `APPLE_PRIVATE_KEY`: the whole `.p8` file, including the BEGIN/END lines.
+- `APPLE_VENDOR_NUMBER`: Payments and Financial Reports.
+- `APPLE_APP_ID`: the numeric Apple ID on the app's App Information page.
+
+Apple keeps daily reports for 365 days, weekly for 52 weeks and monthly for 12 months. The Worker uses
+weekly reports where it can, so the iOS line starts about a year back; older weeks have no data.
+
+**Google Play (Cloud Storage export)**
+- Create a Google Cloud service account and a JSON key for it.
+- In Play Console → Users and permissions, invite its email with the **account** permission
+  "View app information and download bulk reports (read-only)". Access can take up to a day to apply.
+- `GOOGLE_SERVICE_ACCOUNT_JSON`: the whole key file.
+- `GOOGLE_PLAY_BUCKET`: Play Console → Download reports → Statistics → **Copy Cloud Storage URI**,
+  keeping only the `pubsite_prod_...` bucket name.
+- `GOOGLE_PLAY_PACKAGE` is a plain variable in `wrangler.jsonc`.
+
+### 4. Optional: shared cache
 Each Worker instance caches reports in memory. To share the cache across Cloudflare locations, run
 `npx wrangler kv namespace create REPORT_CACHE` and add the binding it prints to `wrangler.jsonc`.
 

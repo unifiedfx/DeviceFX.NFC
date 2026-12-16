@@ -27,6 +27,21 @@ function rng(seed) {
   };
 }
 
+/** Made-up daily store downloads in the shape fetchAppleDaily/fetchGoogleDaily return. */
+export function sampleDownloadSeries(range, now = new Date()) {
+  const rand = rng(7);
+  const today = parseDate(now.toISOString());
+  const end = Math.min(parseDate(range.to), addDays(today, -1));
+  const ios = new Map();
+  const android = new Map();
+  for (let d = parseDate(range.from), i = 0; d <= end; d = addDays(d, 1), i++) {
+    const trend = 1 + 0.5 * Math.sin(i / 40) + i / 400;
+    ios.set(formatDate(d), Math.round(3 * trend * rand()));
+    android.set(formatDate(d), Math.round(2 * trend * rand()));
+  }
+  return { ios: { daily: ios, estimated: new Set() }, android: { daily: android, estimated: new Set() } };
+}
+
 export function sampleRawDataset(range, now = new Date()) {
   const rand = rng(42);
   const today = parseDate(now.toISOString());
