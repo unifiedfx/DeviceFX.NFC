@@ -68,7 +68,6 @@ dotnet new install Microsoft.Maui.Templates
    ```
 2. Confirm that the solution files exist. The repository contains:
    - `DeviceFX.NfcApp.sln` — the main MAUI app
-   - `DeviceFX.Function.sln` — Azure Functions project
    - `DeviceFX.Proxy.CDA.sln` — CDA proxy project
 3. Launch VS Code at the repository root:
    ```bash
