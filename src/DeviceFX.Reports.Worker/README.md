@@ -82,6 +82,21 @@ The response contains no subscription, workspace or resource IDs and no KQL.
 7. Keep **Preview URLs** off (`"preview_urls": false` in `wrangler.jsonc`).
 8. Zero Trust → Settings → Admin controls → set an inactivity time so unused seats are released.
 
+### Custom hostname (`reports.nfc.devicefx.com`)
+The `devicefx.com` DNS zones are hosted outside Cloudflare, so the hostname uses
+**Cloudflare for SaaS** on a zone that is on Cloudflare (`loginfx.com`):
+1. On the SaaS zone: a proxied fallback origin record (`AAAA 100::`), set under
+   SSL/TLS → Custom Hostnames → **Fallback Origin**, then **Add Custom Hostname**
+   `reports.nfc.devicefx.com` with TXT certificate validation.
+2. In the external DNS zone: `reports` **CNAME** to the fallback origin, plus the
+   `_acme-challenge.reports` TXT values Cloudflare lists (keep all of them).
+3. The route in `wrangler.jsonc` (`reports.nfc.devicefx.com/*` on the SaaS zone) sends the hostname to
+   this Worker. Without it, requests reach the empty fallback origin and return 522.
+4. Worker Access covers every hostname routed to the Worker, so the same login and `ACCESS_AUD` apply.
+   Check in a private window that the hostname redirects to the Access login.
+
+The Workers Builds API token needs **Workers Routes: Edit** on the SaaS zone to deploy the route.
+
 ### 3. Optional: shared cache
 Each Worker instance caches reports in memory. To share the cache across Cloudflare locations, run
 `npx wrangler kv namespace create REPORT_CACHE` and add the binding it prints to `wrangler.jsonc`.
